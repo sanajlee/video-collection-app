@@ -944,3 +944,12 @@ button:disabled {
     line-height: 1.5;
   }
 }
+
+
+/* First-connection and upload feedback */
+.home-connection-note,
+.home-connection-error { margin: 6px auto; max-width: 33rem; font-size: 0.9rem; line-height: 1.5; }
+.home-connection-note { color: #475569; }
+.home-connection-error { color: #a12323; }
+.upload-overlay { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; max-width: min(85%, 330px); text-align: right; }
+.upload-overlay small { font-size: 0.72rem; font-weight: 500; line-height: 1.45; white-space: normal; }

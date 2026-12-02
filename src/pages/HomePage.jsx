@@ -1,4 +1,4 @@
-function HomePage({ participantId, onStart }) {
+function HomePage({ participantId, onStart, isPreparing = false, prepareError = "" }) {
   return (
     <main className="home-page">
       <div className="home-card">
@@ -24,9 +24,22 @@ function HomePage({ participantId, onStart }) {
         </div>
 
         <div className="home-actions">
-          <button className="start-button" onClick={onStart}>
-            시작하기
+          <button
+            type="button"
+            className="start-button"
+            onClick={onStart}
+            disabled={isPreparing}
+          >
+            {isPreparing ? "서버 연결 확인 중…" : "시작하기"}
           </button>
+          {isPreparing && (
+            <p className="home-connection-note" role="status">
+              첫 영상 제출이 지연되지 않도록 서버를 준비하고 있습니다.
+            </p>
+          )}
+          {prepareError && (
+            <p className="home-connection-error" role="alert">{prepareError}</p>
+          )}
           <p className="home-note">
             녹화된 영상과 음성은 연구 목적으로만 사용됩니다.
           </p>

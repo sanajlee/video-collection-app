@@ -69,6 +69,8 @@ export default function RecordPage({
   const [recordingMetadata, setRecordingMetadata] = useState(null);
   const [mimeType, setMimeType] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [uploadElapsed, setUploadElapsed] = useState(0);
+  const uploadStartRef = useRef(null);
   const [audioMeter, setAudioMeter] = useState({ levelDb: -60, noiseDb: -60, peakDb: -60, ready: false });
   const [speechElapsed, setSpeechElapsed] = useState(0);
   const [speechStarted, setSpeechStarted] = useState(false);
@@ -104,6 +106,18 @@ export default function RecordPage({
     };
   }, []);
 
+  // 장시간 전송 시 참가자가 멈춘 것으로 오해하지 않도록 경과 시간을 표시한다.
+  // 요청을 임의로 중단하지는 않는다(이미 NAS에 저장됐을 수도 있기 때문).
+  useEffect(() => {
+    if (!isSubmitting) return;
+    const tick = () => setUploadElapsed(
+      Math.floor((Date.now() - uploadStartRef.current) / 1000)
+    );
+    tick();
+    const interval = setInterval(tick, 1000);
+    return () => clearInterval(interval);
+  }, [isSubmitting]);
+
   // 다음 item으로 넘어갈 때 녹화 결과만 초기화하고 카메라 스트림은 유지한다.
   useEffect(() => {
     stopCropDrawing();
@@ -122,6 +136,7 @@ export default function RecordPage({
     setSpeechElapsed(0);
     setSpeechStarted(false);
     setIsSubmitting(false);
+    setUploadElapsed(0);
     chunksRef.current = [];
 
     setRecordingMetadata((prev) =>
@@ -666,6 +681,8 @@ export default function RecordPage({
       return;
     }
 
+    uploadStartRef.current = Date.now();
+    setUploadElapsed(0);
     setIsSubmitting(true);
 
     try {
@@ -708,10 +725,21 @@ export default function RecordPage({
       const API_BASE_URL =
         import.meta.env.VITE_API_BASE_URL;
 
+      // 개인식별정보 대신, 이번 업로드만 추적하는 임시 ID.
+      const uploadTrace = typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `u-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      console.info("[UPLOAD] start", {
+        trace: uploadTrace,
+        item: item.id,
+        sizeMB: (recordedBlob.size / 1048576).toFixed(2),
+      });
+
       const response = await fetch(
         `${API_BASE_URL}/api/recordings`,
         {
           method: "POST",
+          headers: { "X-Upload-Trace": uploadTrace },
           body: formData,
         }
       );
@@ -724,6 +752,10 @@ export default function RecordPage({
 
       const result = await response.json();
 
+      console.info("[UPLOAD] complete", {
+        trace: uploadTrace,
+        elapsedSeconds: Math.round((Date.now() - uploadStartRef.current) / 1000),
+      });
       console.log("Upload result:", result);
 
       onComplete();
@@ -864,7 +896,10 @@ export default function RecordPage({
 
           {isSubmitting && (
             <div className="upload-overlay">
-              파일 전송 중…
+              <div>파일 전송 중… {uploadElapsed}초</div>
+              {uploadElapsed >= 30 && (
+                <small>저장 완료 확인 중입니다. 새로고침하거나 다시 제출하지 마세요.</small>
+              )}
             </div>
           )}
 

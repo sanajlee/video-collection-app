@@ -6,6 +6,8 @@ import os
 import socket
 import paramiko
 import urllib.request
+import logging
+import time
 
 from fastapi import FastAPI, UploadFile, File, Form, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -14,6 +16,52 @@ import httpx
 
 
 app = FastAPI()
+logger = logging.getLogger("uvicorn.error")
+
+
+class UploadTimingMiddleware:
+    """Log inbound upload streaming and response, without reading or buffering the body."""
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http" or scope.get("path") != "/api/recordings":
+            await self.app(scope, receive, send)
+            return
+
+        started = time.perf_counter()
+        headers = dict(scope.get("headers", []))
+        trace = headers.get(b"x-upload-trace", b"none").decode("ascii", "replace")[:80]
+        logger.info("[UPLOAD %s] request received", trace)
+        body_bytes = 0
+        body_logged = False
+
+        async def traced_receive():
+            nonlocal body_bytes, body_logged
+            message = await receive()
+            if message["type"] == "http.request":
+                body_bytes += len(message.get("body", b""))
+                if not message.get("more_body", False) and not body_logged:
+                    body_logged = True
+                    logger.info("[UPLOAD %s] body received %.2f MB in %.2fs", trace,
+                                body_bytes / 1048576, time.perf_counter() - started)
+            return message
+
+        async def traced_send(message):
+            if message["type"] == "http.response.start":
+                logger.info("[UPLOAD %s] response %s after %.2fs", trace,
+                            message["status"], time.perf_counter() - started)
+            await send(message)
+
+        try:
+            await self.app(scope, traced_receive, traced_send)
+        except Exception:
+            logger.exception("[UPLOAD %s] unhandled failure after %.2fs", trace,
+                             time.perf_counter() - started)
+            raise
+
+
+app.add_middleware(UploadTimingMiddleware)
 
 # 개발 중에는 React dev server 접근 허용
 app.add_middleware(
@@ -36,12 +84,31 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/ready")
+async def ready():
+    """Warm Render and check the Mac relay before the participant begins."""
+    if not RELAY_URL or not RELAY_TOKEN:
+        raise HTTPException(status_code=503, detail="Relay not configured")
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            response = await client.get(f"{RELAY_URL.rstrip('/')}/health")
+        if response.status_code != 200 or response.json().get("status") != "ok":
+            raise HTTPException(status_code=503, detail="Relay not ready")
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("[READY] relay check failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Relay unavailable") from exc
+    return {"ready": True}
+
+
 @app.post("/api/recordings")
 async def upload_recording(
     video: UploadFile = File(...),
     metadata: str = Form(...),
 ):
+    started = time.perf_counter()
     video_bytes = await video.read()
+    logger.info("[UPLOAD] handler video read %.2f MB at %.2fs",
+                len(video_bytes) / 1048576, time.perf_counter() - started)
 
     # -------------------------
     # 1. Render local 저장
@@ -92,6 +159,7 @@ async def upload_recording(
             detail="Relay configuration missing",
         )
 
+    logger.info("[UPLOAD] relay POST begin at %.2fs", time.perf_counter() - started)
     try:
         async with httpx.AsyncClient(timeout=120) as client:
             response = await client.post(
@@ -115,6 +183,7 @@ async def upload_recording(
             )
 
         response.raise_for_status()
+        logger.info("[UPLOAD] relay POST complete at %.2fs", time.perf_counter() - started)
 
     except Exception as e:
         raise HTTPException(
@@ -122,6 +191,7 @@ async def upload_recording(
             detail=f"Relay upload failed: {str(e)}",
         )
 
+    logger.info("[UPLOAD] successfully saved at %.2fs", time.perf_counter() - started)
     return {
         "success": True,
         "filename": f"{base_name}.webm",
