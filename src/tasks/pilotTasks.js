@@ -1,6 +1,7 @@
 export const pilotTasks = [
   {
     id: "vowel_001",
+    timer: { targetMs: 8000, mode: "speech" },
     title: "모음 연장발성_001",
     instruction:
       "숨을 크게 들이쉰 다음 /아/를 최대한 길게 두 번 발성해 주세요.",
@@ -16,6 +17,7 @@ export const pilotTasks = [
 
   {
     id: "vowel_002",
+    timer: { targetMs: 25000, minMs: 20000, mode: "speech" },
     title: "모음 연장발성_002",
     instruction:
       "/아/, /이/, /우/, /에/, /오/를 편하게 3-5초 동안 발성해 주세요.",
@@ -32,6 +34,7 @@ export const pilotTasks = [
 
   {
     id: "cv_iua",
+    timer: { targetMs: 5000, mode: "recording" },
     title: "CV 반복 01",
     instruction:
       "최대한 빠르고 정확하게 발음해 주세요.",
@@ -58,6 +61,7 @@ export const pilotTasks = [
 
     {
     id: "cv_ptk",
+    timer: { targetMs: 5000, mode: "recording" },
     title: "CV 반복 02",
     instruction:
       "최대한 빠르고 정확하게 발음해 주세요.",
@@ -83,6 +87,7 @@ export const pilotTasks = [
 
     {
     id: "cv_ptkptk",
+    timer: { targetMs: 8000, mode: "recording" },
     title: "CV 반복 03",
     instruction:
       "최대한 빠르고 정확하게 /퍼터커/를 여러 번 반복해 주세요.",

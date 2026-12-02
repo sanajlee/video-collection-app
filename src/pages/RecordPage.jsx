@@ -21,7 +21,6 @@ function getSupportedMimeType() {
 
 const RECORD_FPS = 30;
 const MAX_OUTPUT_WIDTH = 1280;
-const SPEECH_TARGET_MS = 5000;
 const MIN_ONSET_MS = 300;
 const SPEECH_MARGIN_DB = 10; // Conservative pilot onset cue, not a QC pass/fail threshold.
 const ONSET_ARM_DELAY_MS = 700; // Ignore transient input changes after recorder startup.
@@ -74,7 +73,11 @@ export default function RecordPage({
   const [audioMeter, setAudioMeter] = useState({ levelDb: -60, noiseDb: -60, peakDb: -60, ready: false });
   const [speechElapsed, setSpeechElapsed] = useState(0);
   const [speechStarted, setSpeechStarted] = useState(false);
-  const isSustainedSpeechTask = task.id.startsWith("vowel_");
+  // Task-specific timer. No timer for picture and monologue.
+  const timerConfig = task.timer ?? null;
+  const targetMs = timerConfig?.targetMs ?? 0;
+  const timerMode = timerConfig?.mode ?? null;
+  const minMs = timerConfig?.minMs ?? null;
 
   useEffect(() => {
     return () => {
@@ -311,8 +314,15 @@ export default function RecordPage({
           }
         }
         if (now - state.lastUpdate >= LEVEL_UPDATE_MS) {
-          if (recordingActiveRef.current && state.onsetAt !== null && isSustainedSpeechTask) {
-            setSpeechElapsed(Math.min(SPEECH_TARGET_MS, now - state.onsetAt));
+          if (recordingActiveRef.current && targetMs > 0) {
+            // Rapid CV repetitions can lack a stable 300ms speech onset,
+            // so those tasks count from recording start instead.
+            const timerStart = timerMode === "recording"
+              ? recordingStartRef.current
+              : state.onsetAt;
+            if (timerStart !== null) {
+              setSpeechElapsed(Math.min(targetMs, Math.max(0, now - timerStart)));
+            }
           }
           state.lastUpdate = now;
           setAudioMeter({ levelDb: db, noiseDb: baseline, peakDb, ready: true });
@@ -594,7 +604,7 @@ export default function RecordPage({
     audioMonitorRef.current.frozenNoiseDb = audioMonitorRef.current.baselineReady
       ? audioMonitorRef.current.noiseDb : null;
     recordingActiveRef.current = true;
-    setSpeechStarted(false);
+    setSpeechStarted(timerMode === "recording");
     setSpeechElapsed(0);
     setIsRecording(true);
   }
@@ -665,8 +675,12 @@ export default function RecordPage({
       speechTiming: {
         method: "adaptive-energy-onset",
         speechOnsetMs,
-        targetDurationMs: isSustainedSpeechTask ? SPEECH_TARGET_MS : null,
-        note: "Approximate audio-energy onset; manual review recommended",
+        targetDurationMs: targetMs || null,
+        minimumDurationMs: minMs,
+        timerMode,
+        note: timerMode === "speech"
+          ? "Approximate audio-energy onset; manual review recommended"
+          : "Timer starts when recording begins; not a speech-onset measurement",
       },
     }));
     setIsRecording(false);
@@ -953,14 +967,27 @@ export default function RecordPage({
 
 
 
-        {isRecording && isSustainedSpeechTask && (
+        {isRecording && targetMs > 0 && (
           <div className="speech-time-panel" aria-label="발화 시간 진행률">
             <div className="speech-time-head">
-              <span>{!speechStarted ? "발화 대기" : speechElapsed >= SPEECH_TARGET_MS ? "5초 완료" : "발화 유지"}</span>
-              <span>{(speechElapsed / 1000).toFixed(1)} / 5.0s</span>
+              <span>
+                {!speechStarted
+                  ? "발화 대기"
+                  : speechElapsed >= targetMs
+                    ? "목표 시간 도달"
+                    : minMs !== null && speechElapsed >= minMs
+                      ? "목표 구간 (20~25초)"
+                      : timerMode === "recording"
+                        ? "발음 진행 중"
+                        : "발화 유지"}
+              </span>
+              <span>{(speechElapsed / 1000).toFixed(1)} / {(targetMs / 1000).toFixed(0)}초</span>
             </div>
             <div className="speech-time-track">
-              <div className="speech-time-fill" style={{ width: `${speechElapsed / SPEECH_TARGET_MS * 100}%` }} />
+              <div
+                className="speech-time-fill"
+                style={{ width: `${Math.min(100, speechElapsed / targetMs * 100)}%` }}
+              />
             </div>
           </div>
         )}
