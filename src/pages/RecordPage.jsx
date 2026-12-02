@@ -121,6 +121,27 @@ export default function RecordPage({
     return () => clearInterval(interval);
   }, [isSubmitting]);
 
+  // 녹화 시간 bar는 오디오 모니터의 최초 task closure와 독립적으로 갱신한다.
+  // RecordPage가 item 사이에서 재마운트되지 않아도 최신 task.timer를 사용한다.
+  useEffect(() => {
+    if (!isRecording || targetMs <= 0) return;
+
+    const tick = () => {
+      const start = timerMode === "recording"
+        ? recordingStartRef.current
+        : speechOnsetRef.current;
+      if (start === null) {
+        setSpeechElapsed(0);
+        return;
+      }
+      setSpeechElapsed(Math.min(targetMs, Math.max(0, performance.now() - start)));
+    };
+
+    tick();
+    const interval = setInterval(tick, 100);
+    return () => clearInterval(interval);
+  }, [isRecording, targetMs, timerMode, item.id]);
+
   // 다음 item으로 넘어갈 때 녹화 결과만 초기화하고 카메라 스트림은 유지한다.
   useEffect(() => {
     stopCropDrawing();
@@ -314,16 +335,6 @@ export default function RecordPage({
           }
         }
         if (now - state.lastUpdate >= LEVEL_UPDATE_MS) {
-          if (recordingActiveRef.current && targetMs > 0) {
-            // Rapid CV repetitions can lack a stable 300ms speech onset,
-            // so those tasks count from recording start instead.
-            const timerStart = timerMode === "recording"
-              ? recordingStartRef.current
-              : state.onsetAt;
-            if (timerStart !== null) {
-              setSpeechElapsed(Math.min(targetMs, Math.max(0, now - timerStart)));
-            }
-          }
           state.lastUpdate = now;
           setAudioMeter({ levelDb: db, noiseDb: baseline, peakDb, ready: true });
         }
